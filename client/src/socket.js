@@ -7,12 +7,19 @@ const socket = io(SOCKET_URL, {
   transports: ['websocket'],
 });
 
-// This is the missing function your app was looking for that crashed Vercel!
+// The function we fixed last time
 export const connectSocket = (userId) => {
   if (userId) {
     socket.emit('setup', userId);
   } else {
     socket.connect();
+  }
+};
+
+// The NEW missing function causing today's headache!
+export const disconnectSocket = () => {
+  if (socket) {
+    socket.disconnect();
   }
 };
 
