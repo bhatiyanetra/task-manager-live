@@ -1,7 +1,7 @@
 import axios from 'axios';
 
-// If deployed, it uses the Vercel cloud URL. If local, it uses localhost.
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+// NUCLEAR OPTION: Hardcoding the exact Render URL to completely bypass Vercel bugs
+const API_BASE_URL = 'https://task-manager-live-myx3.onrender.com/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
