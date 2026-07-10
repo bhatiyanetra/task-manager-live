@@ -4,34 +4,6 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { authenticate } = require('../middleware/auth');
 
-// 🔴 MAGIC DATABASE UPGRADER (Run this once from your browser)
-router.get('/fix-db', async (req, res) => {
-  const pool = req.app.get('pool');
-  try {
-    // 1. Create the companies table
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS companies (
-        id SERIAL PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-    `);
-    
-    // 2. Safely add the new columns to your existing users table
-    await pool.query(`
-      ALTER TABLE users 
-      ADD COLUMN IF NOT EXISTS company_id INTEGER REFERENCES companies(id),
-      ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255),
-      ADD COLUMN IF NOT EXISTS role VARCHAR(50) DEFAULT 'staff';
-    `);
-    
-    res.status(200).send("✅ DATABASE UPGRADED SUCCESSFULLY! You can now go to your website and Create a Company.");
-  } catch (err) {
-    console.error(err);
-    res.status(500).send(`❌ DB Fix Failed: ${err.message}`);
-  }
-});
-
 // 1. POST /api/auth/login
 router.post('/login', async (req, res) => {
   const pool = req.app.get('pool');
@@ -44,7 +16,7 @@ router.post('/login', async (req, res) => {
     const user = result.rows[0];
     if (!user) return res.status(401).json({ error: 'Invalid email or password.' });
 
-    const dbPassword = user.password_hash || user.password;
+    const dbPassword = user.password || user.password_hash;
     if (!dbPassword) return res.status(500).json({ error: 'Account error: No password in DB.' });
 
     const valid = await bcrypt.compare(password, dbPassword); 
@@ -78,17 +50,17 @@ router.post('/register-owner', async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    // Create Company
     const companyResult = await client.query(
       'INSERT INTO companies (name) VALUES ($1) RETURNING id',
       [companyName]
     );
     const newCompanyId = companyResult.rows[0].id;
 
-    // Create Owner with password_hash
     const hashed = await bcrypt.hash(password, 10);
+    
+    // FIXED: Inserting directly into the strictly required "password" column
     const userResult = await client.query(
-      'INSERT INTO users (company_id, username, email, password_hash, role) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role, company_id',
+      'INSERT INTO users (company_id, username, email, password, role) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role, company_id',
       [newCompanyId, username, email, hashed, 'owner']
     );
 
@@ -115,8 +87,10 @@ router.post('/register-user', authenticate, async (req, res) => {
   try {
     const hashed = await bcrypt.hash(password, 10);
     const newRole = (role === 'admin') ? 'admin' : 'staff'; 
+    
+    // FIXED: Inserting directly into the strictly required "password" column
     const result = await pool.query(
-      'INSERT INTO users (company_id, username, email, password_hash, role) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role, company_id',
+      'INSERT INTO users (company_id, username, email, password, role) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role, company_id',
       [req.user.company_id, username, email, hashed, newRole]
     );
     res.status(201).json(result.rows[0]);
