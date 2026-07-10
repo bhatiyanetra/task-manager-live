@@ -26,9 +26,8 @@ export default function Login() {
     
     try {
       if (isRegisteringCompany) {
-        // 1. Hit our new backend route to build the workspace and the owner
-        const backendUrl = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-        const res = await fetch(`${backendUrl}/auth/register-owner`, {
+        // NUCLEAR OPTION: Hardcoding the exact URL to bypass Vercel bugs
+        const res = await fetch('https://task-manager-live-myx3.onrender.com/api/auth/register-owner', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ companyName, username, email, password })
@@ -39,14 +38,11 @@ export default function Login() {
           throw new Error(data.error || 'Failed to register company.');
         }
         
-        // 2. Automatically log them in now that their company exists
         await login(email, password);
       } else {
-        // Standard User Login
         await login(email, password);
       }
     } catch (err) {
-      // Handles both Axios errors (from login context) and standard Fetch errors
       setError(err.response?.data?.error || err.message || 'Action failed. Please check your credentials.');
     } finally {
       setIsLoggingIn(false);
