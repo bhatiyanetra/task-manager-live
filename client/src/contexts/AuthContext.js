@@ -23,7 +23,7 @@ export function AuthProvider({ children }) {
   };
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
     if (token) {
       API.get('/auth/me')
         .then((res) => {
@@ -32,6 +32,7 @@ export function AuthProvider({ children }) {
         })
         .catch(() => {
           localStorage.removeItem('token');
+          sessionStorage.removeItem('token');
           setUser(null);
         })
         .finally(() => setLoading(false));
@@ -45,23 +46,28 @@ export function AuthProvider({ children }) {
       console.warn("Security violation or expired token. Forcing logout.");
       logout();
     };
-
     window.addEventListener('socket_auth_error', handleForceLogout);
-    return () => {
-      window.removeEventListener('socket_auth_error', handleForceLogout);
-    };
+    return () => window.removeEventListener('socket_auth_error', handleForceLogout);
   }, []);
 
-  const login = async (email, password) => {
-    // FIX: Removed try/catch here so the Login component can catch and display the error
+  // NEW: Added rememberMe parameter
+  const login = async (email, password, rememberMe) => {
     const res = await API.post('/auth/login', { email, password });
-    localStorage.setItem('token', res.data.token);
+    
+    // Auto-login logic
+    if (rememberMe) {
+      localStorage.setItem('token', res.data.token);
+    } else {
+      sessionStorage.setItem('token', res.data.token);
+    }
+    
     setUser(res.data.user);
     await fetchPermissions();
   };
 
   const logout = () => {
     localStorage.removeItem('token');
+    sessionStorage.removeItem('token');
     setUser(null);
     setPermissions(null);
     disconnectSocket(); 

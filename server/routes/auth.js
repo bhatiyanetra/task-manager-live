@@ -4,6 +4,36 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { authenticate } = require('../middleware/auth');
 
+// 🔴 THE DATABASE UPGRADER (Run this to add the 'department' column!)
+router.get('/fix-db', async (req, res) => {
+  const pool = req.app.get('pool');
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS companies (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    
+    await pool.query(`
+      ALTER TABLE users 
+      ADD COLUMN IF NOT EXISTS company_id INTEGER REFERENCES companies(id),
+      ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS role VARCHAR(50) DEFAULT 'office_member',
+      ADD COLUMN IF NOT EXISTS department VARCHAR(255);
+    `);
+
+    // Safely migrate any old "staff" users to "office_member" to prevent bugs
+    await pool.query(`UPDATE users SET role = 'office_member' WHERE role = 'staff'`);
+    
+    res.status(200).send("✅ HIERARCHY UPGRADED! The 'department' column is added and roles are set.");
+  } catch (err) {
+    console.error(err);
+    res.status(500).send(`❌ DB Fix Failed: ${err.message}`);
+  }
+});
+
 // 1. POST /api/auth/login
 router.post('/login', async (req, res) => {
   const pool = req.app.get('pool');
@@ -24,7 +54,7 @@ router.post('/login', async (req, res) => {
 
     const secret = process.env.JWT_SECRET || 'emergency_fallback_secret_key_2026';
     const token = jwt.sign(
-      { id: user.id, role: user.role, username: user.username, company_id: user.company_id },
+      { id: user.id, role: user.role, username: user.username, company_id: user.company_id, department: user.department },
       secret,
       { expiresIn: '8h' }
     );
@@ -58,10 +88,10 @@ router.post('/register-owner', async (req, res) => {
 
     const hashed = await bcrypt.hash(password, 10);
     
-    // FIXED: Inserting directly into the strictly required "password" column
+    // Assigns 'owner' role and default 'Executive' department
     const userResult = await client.query(
-      'INSERT INTO users (company_id, username, email, password, role) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role, company_id',
-      [newCompanyId, username, email, hashed, 'owner']
+      'INSERT INTO users (company_id, username, email, password, role, department) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, username, email, role, department, company_id',
+      [newCompanyId, username, email, hashed, 'owner', 'Executive']
     );
 
     await client.query('COMMIT');
@@ -78,20 +108,29 @@ router.post('/register-owner', async (req, res) => {
 // 3. POST /api/auth/register-user
 router.post('/register-user', authenticate, async (req, res) => {
   const pool = req.app.get('pool');
-  const { username, email, password, role } = req.body;
+  const { username, email, password, role, department } = req.body; // <--- Department added here
 
   if (req.user.role !== 'owner' && req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Must be Owner or Admin.' });
+    return res.status(403).json({ error: 'Must be Owner or Admin to create users.' });
+  }
+
+  if (!username || !email || !password) {
+    return res.status(400).json({ error: 'Username, email, and password are required.' });
   }
 
   try {
     const hashed = await bcrypt.hash(password, 10);
-    const newRole = (role === 'admin') ? 'admin' : 'staff'; 
     
-    // FIXED: Inserting directly into the strictly required "password" column
+    // Exact mapping for your new hierarchy
+    let newRole = 'office_member';
+    if (role === 'admin') newRole = 'admin';
+    if (role === 'head') newRole = 'head';
+
+    const finalDepartment = (newRole === 'head') ? (department || 'General') : (department || null);
+
     const result = await pool.query(
-      'INSERT INTO users (company_id, username, email, password, role) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role, company_id',
-      [req.user.company_id, username, email, hashed, newRole]
+      'INSERT INTO users (company_id, username, email, password, role, department) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, username, email, role, department, company_id',
+      [req.user.company_id, username, email, hashed, newRole, finalDepartment]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
