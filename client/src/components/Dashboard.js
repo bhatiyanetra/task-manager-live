@@ -5,7 +5,7 @@ import { toast, Toaster } from 'react-hot-toast';
 
 import AdminUserManagement from './AdminUserManagement';
 import AdminTeamManagement from './AdminTeamManagement';
-import Reports from './Reports'; // <-- FIXED: Pointing to the new unified Reports file
+import Reports from './Reports'; 
 import Tasks from './Tasks';
 import Chat from './Chat';
 import socket, { connectSocket, disconnectSocket } from '../socket';
@@ -48,8 +48,8 @@ export default function Dashboard() {
 
   const lastNotificationTime = useRef({});
 
-  // EXACT ROLE LOGIC
-  const isSuperAdmin = user?.role === 'super_admin';
+  // FIX: Taught the code that 'owner' and 'super_admin' are the same thing
+  const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'owner';
   const isAdmin = user?.role === 'admin';
   
   const canTasks = isAdmin || permissions?.can_tasks;
@@ -109,6 +109,7 @@ export default function Dashboard() {
     fetchTaskStats();
   }, [user]);
 
+  /* ---------- Global Socket Handler ---------- */
   useEffect(() => {
     if (!user) return;
     connectSocket();
@@ -251,7 +252,6 @@ export default function Dashboard() {
 
           {activeTab === 'teams' && <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6"><AdminTeamManagement teamRefreshKey={teamRefreshKey} /></div>}
           
-          {/* THE NEW UNIFIED REPORTS ENGINE */}
           {activeTab === 'report' && (
             <div className="max-w-7xl mx-auto animate-slide-up">
               <Reports />

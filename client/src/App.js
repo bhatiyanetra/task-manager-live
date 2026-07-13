@@ -12,16 +12,22 @@ function RootRedirect() {
   if (loading) return null;
   if (!user) return <Navigate to="/login" />;
   
-  if (user.role === 'super_admin' || user.role === 'admin') return <Navigate to="/admin" />;
+  // FIX: Added 'owner' to the God-Tier redirect
+  if (user.role === 'super_admin' || user.role === 'owner' || user.role === 'admin') {
+    return <Navigate to="/admin" />;
+  }
   return <Navigate to="/staff" />;
 }
 
-// A custom route guard to make sure Super Admins don't get blocked by older rules
 function AdminOrSuperAdminRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" />;
-  if (user.role !== 'admin' && user.role !== 'super_admin') return <Navigate to="/" />;
+  
+  // FIX: Allowing 'owner' to bypass the security block
+  if (user.role !== 'admin' && user.role !== 'super_admin' && user.role !== 'owner') {
+    return <Navigate to="/" />;
+  }
   return children;
 }
 
