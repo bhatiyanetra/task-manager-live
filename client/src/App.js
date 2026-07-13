@@ -4,28 +4,24 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
-import OwnerDashboard from './components/OwnerDashboard'; // The Premium Super Admin Panel
 import ErrorBoundary from './components/ErrorBoundary';
 import { ThemeProvider } from './contexts/ThemeContext';
 
-// 1. Updated Redirect: Sends each role to their specific dashboard
 function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" />;
   
-  if (user.role === 'super_admin') return <Navigate to="/owner" />;
-  if (user.role === 'admin') return <Navigate to="/admin" />;
-  
+  if (user.role === 'super_admin' || user.role === 'admin') return <Navigate to="/admin" />;
   return <Navigate to="/staff" />;
 }
 
-// 2. NEW: Bulletproof Route Guard just for the Super Admin
-function SuperAdminRoute({ children }) {
+// A custom route guard to make sure Super Admins don't get blocked by older rules
+function AdminOrSuperAdminRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" />;
-  if (user.role !== 'super_admin') return <Navigate to="/" />;
+  if (user.role !== 'admin' && user.role !== 'super_admin') return <Navigate to="/" />;
   return children;
 }
 
@@ -38,17 +34,10 @@ export default function App() {
             <Routes>
               <Route path="/login" element={<Login />} />
               
-              {/* 3. THE PREMIUM SUPER ADMIN ROUTE */}
-              <Route path="/owner" element={
-                <SuperAdminRoute>
-                  <OwnerDashboard />
-                </SuperAdminRoute>
-              } />
-
               <Route path="/admin" element={
-                <ProtectedRoute adminOnly={true}>
+                <AdminOrSuperAdminRoute>
                   <Dashboard />
-                </ProtectedRoute>
+                </AdminOrSuperAdminRoute>
               } />
               
               <Route path="/staff" element={

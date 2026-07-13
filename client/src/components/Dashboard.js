@@ -5,10 +5,10 @@ import { toast, Toaster } from 'react-hot-toast';
 
 import AdminUserManagement from './AdminUserManagement';
 import AdminTeamManagement from './AdminTeamManagement';
-import Tasks from './Tasks'; // THE NEW UNIFIED COMPONENT
+import AdminReport from './AdminReport'; // RESTORED YOUR REPORT FILE
+import Tasks from './Tasks';
 import Chat from './Chat';
 import socket, { connectSocket, disconnectSocket } from '../socket';
-import { showError } from '../utils/toast';
 import API from '../api';
 
 const AVATAR_SEEDS = {
@@ -16,18 +16,17 @@ const AVATAR_SEEDS = {
   Funny: ['Joker', 'Goofy', 'Silly', 'Wacky', 'Zany', 'Bonkers', 'Dizzy', 'Giggles', 'Chuckles', 'Snorts'].map(s => `https://api.dicebear.com/9.x/fun-emoji/svg?seed=${s}&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc`),
   Random: ['Hero', 'Bandit', 'Mage', 'Knight', 'Rogue', 'Ninja', 'Pirate', 'King', 'Queen', 'Jester'].map(s => `https://api.dicebear.com/9.x/micah/svg?seed=${s}&backgroundColor=ffdfbf,ffd5dc,d1d4f9,c0aede`)
 };
-const DEFAULT_AVATARS = [...AVATAR_SEEDS.Professional, ...AVATAR_SEEDS.Funny, ...AVATAR_SEEDS.Random];
 
 export default function Dashboard() {
   const { user, permissions, logout } = useAuth();
   const { dark, toggle: toggleTheme } = useTheme();
-  const [activeTab, setActiveTab] = useState('chat');
+  
+  const [activeTab, setActiveTab] = useState('');
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileForm, setProfileForm] = useState({ username: user?.username || '', password: '', profile_picture: user?.profile_picture || '', mood: user?.mood || '' });
 
   const [conversations, setConversations] = useState([]);
   const [contacts, setContacts]           = useState([]);
-  
   const [unreadCounts, setUnreadCounts]   = useState({}); 
   const globalProcessedIdsRef = useRef(new Set());
   const processedIdsRef       = useRef(new Set());
@@ -49,11 +48,33 @@ export default function Dashboard() {
 
   const lastNotificationTime = useRef({});
 
-  const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
+  // EXACT ROLE LOGIC
+  const isSuperAdmin = user?.role === 'super_admin';
+  const isAdmin = user?.role === 'admin';
+  
   const canTasks = isAdmin || permissions?.can_tasks;
   const canTeams = isAdmin || permissions?.can_teams;
   const canReport = isAdmin || permissions?.can_report || permissions?.can_view_staff_tasks;
   const canCreateStaff = isAdmin || permissions?.can_create_staff;
+
+  // STRICT TAB ASSIGNMENT
+  const tabs = [];
+  if (isSuperAdmin) {
+    tabs.push({ key: 'users', label: 'User Management' });
+    tabs.push({ key: 'report', label: 'Reports' });
+  } else {
+    tabs.push({ key: 'chat', label: 'Chat' });
+    if (canTasks) tabs.push({ key: 'tasks', label: 'Tasks' });
+    if (canTeams) tabs.push({ key: 'teams', label: 'Teams' });
+    if (canReport) tabs.push({ key: 'report', label: 'Reports' });
+    if (canCreateStaff) tabs.push({ key: 'users', label: 'User Management' });
+  }
+
+  // Default active tab based on role
+  useEffect(() => {
+    if (isSuperAdmin) setActiveTab('users');
+    else if (!activeTab) setActiveTab('chat');
+  }, [user, isSuperAdmin, activeTab]);
 
   const fetchConversations = () => {
     API.get('/chat/conversations').then(r => {
@@ -118,84 +139,24 @@ export default function Dashboard() {
           setUnreadCounts(prev => ({ ...prev, [convIdStr]: 0 }));
         }
       }
-
-      if (msg.sender_id !== user.id && String(msg.conversation_id) !== String(activeConvRef.current)) {
-        toast((t) => (
-          <div className="flex flex-col gap-2 min-w-[250px]">
-            <div className="flex justify-between items-center">
-              <span className="font-bold text-sm text-gray-800">{msg.sender_username}</span>
-              <button onClick={() => toast.dismiss(t.id)} className="text-gray-400 hover:text-gray-700">✖</button>
-            </div>
-            <p className="text-sm text-gray-600 truncate">{msg.content || (msg.file_url ? 'Sent a file' : '')}</p>
-            <form onSubmit={(e) => {
-              e.preventDefault();
-              const replyText = e.target.reply.value;
-              if (!replyText.trim()) return;
-              socket.emit('sendMessage', { conversationId: msg.conversation_id, content: replyText });
-              toast.dismiss(t.id); toast.success('Reply sent!');
-            }} className="mt-2 flex gap-2">
-              <input id={`reply-${msg.id}`} name="reply" autoComplete="off" autoFocus placeholder="Quick reply..." className="flex-1 text-sm border rounded px-2 py-1 focus:ring-1 focus:ring-indigo-500 outline-none" />
-              <button type="submit" className="bg-indigo-600 text-white text-xs px-3 py-1 rounded font-bold hover:bg-indigo-700">Send</button>
-            </form>
-          </div>
-        ), { duration: 8000, position: 'top-right' });
-
-        const now = Date.now();
-        const last = lastNotificationTime.current[msg.conversation_id] || 0;
-        if (now - last >= 5000 && 'Notification' in window && Notification.permission === 'granted') {
-          lastNotificationTime.current[msg.conversation_id] = now;
-          try { new Notification('💬 New Message', { body: `${msg.sender_username}: ${msg.content || 'Sent a file'}`, icon: '/logo192.png' }); } catch (err) {}
-        }
-      }
     };
 
-    const onDelete = (data) => {
-      fetchConversations();
-    };
-
-    const notifyHelper = (key, title, body) => {
-      const now = Date.now(); const last = lastNotificationTime.current[key] || 0;
-      if (now - last < 5000) return; lastNotificationTime.current[key] = now;
-      if ('Notification' in window && Notification.permission === 'granted') {
-        try { new Notification(title, { body, icon: '/logo192.png' }); } catch (err) {}
-      }
-    };
-
-    const handleTaskReminder = (data) => {
-      if ('Notification' in window && Notification.permission === 'granted') { try { new Notification('⏰ Reminder', { body: data.message, icon: '/logo192.png' }); } catch (err) {} }
-      if (!alarmMutedRef.current && data.playAlarm) {
-        try {
-          const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-          const playBeep = () => { const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain(); osc.connect(gain); gain.connect(audioCtx.destination); osc.type = 'sine'; osc.frequency.setValueAtTime(800, audioCtx.currentTime); gain.gain.setValueAtTime(0.5, audioCtx.currentTime); osc.start(); osc.stop(audioCtx.currentTime + 0.3); };
-          playBeep(); setTimeout(playBeep, 500); setTimeout(playBeep, 1000);
-        } catch (err) {}
-      }
-    };
+    const onDelete = (data) => fetchConversations();
 
     socket.on('newMessage', onMsg);
     socket.on('messageDeleted', onDelete);
-    socket.on('newTask', (d) => { setTaskRefreshKey(k=>k+1); notifyHelper('task', '📋 New Task', d.message); });
-    socket.on('taskUpdate', (d) => { setTaskRefreshKey(k=>k+1); notifyHelper('taskUpdate', '✅ Task Update', d.message); });
-    socket.on('newTeam', (d) => { setTeamRefreshKey(k=>k+1); notifyHelper('team', '👥 Team Update', d.message); });
+    socket.on('newTask', () => setTaskRefreshKey(k=>k+1));
+    socket.on('taskUpdate', () => setTaskRefreshKey(k=>k+1));
+    socket.on('newTeam', () => setTeamRefreshKey(k=>k+1));
     socket.on('personalTaskCreated', () => setTaskRefreshKey(k=>k+1));
-    socket.on('overdueAlert', (d) => { notifyHelper('overdue', '⏰ Task Overdue', d.message); setTaskRefreshKey(k=>k+1); });
-    socket.on('taskReminder', handleTaskReminder);
+    socket.on('overdueAlert', () => setTaskRefreshKey(k=>k+1));
 
     return () => {
       socket.off('newMessage', onMsg); socket.off('messageDeleted', onDelete);
-      socket.off('newTask'); socket.off('taskUpdate'); socket.off('newTeam'); socket.off('personalTaskCreated'); socket.off('overdueAlert'); socket.off('taskReminder');
+      socket.off('newTask'); socket.off('taskUpdate'); socket.off('newTeam'); socket.off('personalTaskCreated'); socket.off('overdueAlert');
       disconnectSocket();
     };
   }, [user]);
-
-  useEffect(() => { if ('Notification' in window && Notification.permission !== 'granted') Notification.requestPermission(); }, []);
-
-  // UNIFIED TABS LOGIC
-  const tabs = [{ key: 'chat', label: 'Chat' }];
-  if (canTasks) tabs.push({ key: 'tasks', label: 'Tasks' });
-  if (canTeams) tabs.push({ key: 'teams', label: 'Teams' });
-  if (canReport) tabs.push({ key: 'report', label: 'Reports' });
-  if (canCreateStaff) tabs.push({ key: 'users', label: 'User Management' });
 
   return (
     <div className="h-screen w-full bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden relative">
@@ -264,7 +225,6 @@ export default function Dashboard() {
 
           {activeTab === 'tasks' && (
             <div className="max-w-7xl mx-auto space-y-8 animate-slide-up">
-              {/* Keep the beautiful stats block at the top */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
                 <div className="glass-card bg-gradient-to-br from-blue-500/90 to-blue-600/90 dark:from-blue-600/80 dark:to-blue-800/80 rounded-2xl p-6 text-white shadow-lg hover-elevate relative overflow-hidden">
                   <div className="absolute top-0 right-0 -mt-4 -mr-4 w-24 h-24 bg-white opacity-10 rounded-full blur-xl"></div>
@@ -287,23 +247,20 @@ export default function Dashboard() {
                   <p className="text-4xl font-extrabold">{taskStats.overdue}</p>
                 </div>
               </div>
-              
-              {/* Inject the New Master Tasks Component Here */}
               <Tasks />
             </div>
           )}
 
           {activeTab === 'teams' && <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6"><AdminTeamManagement teamRefreshKey={teamRefreshKey} /></div>}
           
+          {/* REPORTS ARE BACK */}
           {activeTab === 'report' && (
-            <div className="max-w-7xl mx-auto animate-slide-up bg-white/[0.02] border border-white/[0.05] rounded-3xl p-20 text-center shadow-lg">
-              <div className="text-5xl mb-4">📊</div>
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Unified Reports Engine</h2>
-              <p className="text-gray-500 dark:text-gray-400 font-medium max-w-md mx-auto">This section is being upgraded for Phase 3. It will soon hold the master sorting and filtering data table.</p>
+            <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6">
+              <AdminReport refreshKey={taskRefreshKey} />
             </div>
           )}
 
-          {activeTab === 'users' && canCreateStaff && (
+          {activeTab === 'users' && (isSuperAdmin || canCreateStaff) && (
             <div className="max-w-7xl mx-auto animate-slide-up">
               <AdminUserManagement />
             </div>
@@ -316,18 +273,16 @@ export default function Dashboard() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-sm animate-fade-in">
           <div className="bg-white dark:bg-gray-800 w-full max-w-5xl h-[85vh] rounded-3xl shadow-2xl flex overflow-hidden border border-gray-200/50 dark:border-gray-700">
             
-            {/* Sidebar */}
             <div className="w-64 bg-gray-50 dark:bg-gray-900/50 border-r border-gray-200 dark:border-gray-700/50 p-8 flex flex-col">
               <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-8 tracking-tight">Settings</h2>
               <div className="space-y-1">
-                <button className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors ${true ? 'bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 shadow-sm border border-gray-100 dark:border-gray-700' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>Public profile</button>
+                <button className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 shadow-sm border border-gray-100 dark:border-gray-700">Public profile</button>
               </div>
               <div className="mt-auto">
                 <button onClick={() => setShowProfileModal(false)} className="w-full px-4 py-2.5 text-center text-sm font-semibold text-gray-500 hover:text-gray-800 transition-colors">Close Settings</button>
               </div>
             </div>
 
-            {/* Main Content */}
             <div className="flex-1 overflow-y-auto p-12 bg-white dark:bg-gray-800 relative">
               <div className="max-w-2xl">
                 <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-8">Public profile</h3>
@@ -344,16 +299,12 @@ export default function Dashboard() {
                   }
                 }} className="space-y-8">
                   
-                  {/* Avatar Section (Instagram style) */}
                   <div className="flex flex-col items-center justify-center gap-4 mb-8 pb-8 border-b border-gray-100 dark:border-gray-700/50">
                     <div className="relative group cursor-pointer" onClick={() => document.getElementById('avatar-grid-toggle').click()}>
                       <div className="w-32 h-32 rounded-full overflow-hidden shadow-xl border-4 border-white dark:border-gray-800 bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-5xl font-bold transition-transform group-hover:scale-105">
                         {profileForm.profile_picture ? (
                           <img src={profileForm.profile_picture} alt="Avatar" className="w-full h-full object-cover" />
                         ) : (profileForm.username?.[0] || '?')}
-                      </div>
-                      <div className="absolute inset-0 bg-black/40 rounded-full opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[2px]">
-                        <svg className="w-8 h-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                       </div>
                     </div>
                     <div className="text-center">
@@ -362,7 +313,6 @@ export default function Dashboard() {
                       </button>
                     </div>
 
-                    {/* Hidden Grid toggled via button */}
                     <div id="avatar-grid-container" className="hidden w-full mt-4 p-5 bg-gray-50 dark:bg-gray-900/50 rounded-2xl border border-gray-100 dark:border-gray-700/50 animate-fade-in shadow-inner">
                       <div className="flex justify-between items-center mb-4">
                         <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Choose Avatar</label>
@@ -390,7 +340,6 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {/* Form Fields */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-2">
                       <label htmlFor="profile_username" className="block text-[13px] font-bold text-gray-700 dark:text-gray-300">Username</label>
