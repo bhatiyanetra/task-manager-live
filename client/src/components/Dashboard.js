@@ -5,13 +5,7 @@ import { toast, Toaster } from 'react-hot-toast';
 
 import AdminUserManagement from './AdminUserManagement';
 import AdminTeamManagement from './AdminTeamManagement';
-import AdminTaskCreate from './AdminTaskCreate';
-import AdminTaskList from './AdminTaskList';
-import AdminReport from './AdminReport';
-import StaffTaskList from './StaffTaskList';
-import PersonalTaskList from './PersonalTaskList';
-import PersonalTaskCreate from './PersonalTaskCreate';
-import StaffTaskReport from './StaffTaskReport';
+import Tasks from './Tasks'; // THE NEW UNIFIED COMPONENT
 import Chat from './Chat';
 import socket, { connectSocket, disconnectSocket } from '../socket';
 import { showError } from '../utils/toast';
@@ -34,7 +28,6 @@ export default function Dashboard() {
   const [conversations, setConversations] = useState([]);
   const [contacts, setContacts]           = useState([]);
   
-  // FIX: Converted from useRef to useState so updates are INSTANT
   const [unreadCounts, setUnreadCounts]   = useState({}); 
   const globalProcessedIdsRef = useRef(new Set());
   const processedIdsRef       = useRef(new Set());
@@ -56,12 +49,11 @@ export default function Dashboard() {
 
   const lastNotificationTime = useRef({});
 
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
   const canTasks = isAdmin || permissions?.can_tasks;
   const canTeams = isAdmin || permissions?.can_teams;
-  const canReport = isAdmin || permissions?.can_report;
+  const canReport = isAdmin || permissions?.can_report || permissions?.can_view_staff_tasks;
   const canCreateStaff = isAdmin || permissions?.can_create_staff;
-  const canViewStaffTasks = isAdmin || permissions?.can_view_staff_tasks;
 
   const fetchConversations = () => {
     API.get('/chat/conversations').then(r => {
@@ -107,7 +99,6 @@ export default function Dashboard() {
       globalProcessedIdsRef.current.add(msg.id);
       const convIdStr = String(msg.conversation_id);
       
-      // Update Conversation List (Pushes to top instantly via state)
       setConversations(prev => {
         if (!prev.some(c => String(c.id) === convIdStr)) { 
           fetchConversations(); 
@@ -120,7 +111,6 @@ export default function Dashboard() {
         return prev.map(c => String(c.id) === convIdStr ? { ...c, last_message: preview, last_time: msg.sent_at } : c);
       });
 
-      // Update Unread Counts Instantly
       if (msg.sender_id !== user.id) {
         if (convIdStr !== String(activeConvRef.current)) {
           setUnreadCounts(prev => ({ ...prev, [convIdStr]: (prev[convIdStr] || 0) + 1 }));
@@ -129,7 +119,6 @@ export default function Dashboard() {
         }
       }
 
-      // Quick Reply Notification
       if (msg.sender_id !== user.id && String(msg.conversation_id) !== String(activeConvRef.current)) {
         toast((t) => (
           <div className="flex flex-col gap-2 min-w-[250px]">
@@ -201,12 +190,11 @@ export default function Dashboard() {
 
   useEffect(() => { if ('Notification' in window && Notification.permission !== 'granted') Notification.requestPermission(); }, []);
 
+  // UNIFIED TABS LOGIC
   const tabs = [{ key: 'chat', label: 'Chat' }];
-  if (canTasks || !isAdmin) tabs.push({ key: 'tasks', label: 'Tasks' });
-  tabs.push({ key: 'personal', label: 'Personal' });
+  if (canTasks) tabs.push({ key: 'tasks', label: 'Tasks' });
   if (canTeams) tabs.push({ key: 'teams', label: 'Teams' });
-  if (canReport) tabs.push({ key: 'report', label: 'Report' });
-  if (canViewStaffTasks) tabs.push({ key: 'staffTasks', label: 'Staff Tasks' });
+  if (canReport) tabs.push({ key: 'report', label: 'Reports' });
   if (canCreateStaff) tabs.push({ key: 'users', label: 'User Management' });
 
   return (
@@ -225,7 +213,7 @@ export default function Dashboard() {
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight leading-tight">{user?.username}</h1>
-              <p className="text-indigo-600 dark:text-indigo-400 text-sm font-medium">{isAdmin ? 'Administrator' : 'Team Member'}</p>
+              <p className="text-indigo-600 dark:text-indigo-400 text-sm font-medium">{user?.role.replace('_', ' ').toUpperCase()}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -265,6 +253,7 @@ export default function Dashboard() {
 
       <div className="flex-1 w-full bg-gray-50 dark:bg-gray-900 overflow-y-auto pt-2 pb-8 px-8">
         <div className="h-full animate-fade-in">
+          
           {activeTab === 'chat' && (
             <Chat 
               conversations={conversations} setConversations={setConversations} 
@@ -272,8 +261,10 @@ export default function Dashboard() {
               processedIdsRef={processedIdsRef} activeConvRef={activeConvRef} 
             />
           )}
+
           {activeTab === 'tasks' && (
             <div className="max-w-7xl mx-auto space-y-8 animate-slide-up">
+              {/* Keep the beautiful stats block at the top */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
                 <div className="glass-card bg-gradient-to-br from-blue-500/90 to-blue-600/90 dark:from-blue-600/80 dark:to-blue-800/80 rounded-2xl p-6 text-white shadow-lg hover-elevate relative overflow-hidden">
                   <div className="absolute top-0 right-0 -mt-4 -mr-4 w-24 h-24 bg-white opacity-10 rounded-full blur-xl"></div>
@@ -296,20 +287,28 @@ export default function Dashboard() {
                   <p className="text-4xl font-extrabold">{taskStats.overdue}</p>
                 </div>
               </div>
-              {(isAdmin || canTasks) && <AdminTaskCreate setTaskRefreshKey={setTaskRefreshKey} />}
-              <div className="glass-card p-6">{isAdmin ? <AdminTaskList refreshKey={taskRefreshKey} /> : <StaffTaskList refreshKey={taskRefreshKey} />}</div>
+              
+              {/* Inject the New Master Tasks Component Here */}
+              <Tasks />
             </div>
           )}
-          {activeTab === 'personal' && (
-            <div className="max-w-7xl mx-auto space-y-8 animate-slide-up">
-              <PersonalTaskCreate setTaskRefreshKey={setTaskRefreshKey} />
-              <div className="glass-card p-6"><PersonalTaskList refreshKey={taskRefreshKey} /></div>
-            </div>
-          )}
+
           {activeTab === 'teams' && <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6"><AdminTeamManagement teamRefreshKey={teamRefreshKey} /></div>}
-          {activeTab === 'report' && <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6"><AdminReport refreshKey={taskRefreshKey} /></div>}
-          {activeTab === 'staffTasks' && <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6"><StaffTaskReport refreshKey={taskRefreshKey} /></div>}
-          {activeTab === 'users' && canCreateStaff && <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6"><AdminUserManagement /></div>}
+          
+          {activeTab === 'report' && (
+            <div className="max-w-7xl mx-auto animate-slide-up bg-white/[0.02] border border-white/[0.05] rounded-3xl p-20 text-center shadow-lg">
+              <div className="text-5xl mb-4">📊</div>
+              <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Unified Reports Engine</h2>
+              <p className="text-gray-500 dark:text-gray-400 font-medium max-w-md mx-auto">This section is being upgraded for Phase 3. It will soon hold the master sorting and filtering data table.</p>
+            </div>
+          )}
+
+          {activeTab === 'users' && canCreateStaff && (
+            <div className="max-w-7xl mx-auto animate-slide-up">
+              <AdminUserManagement />
+            </div>
+          )}
+
         </div>
       </div>
 
