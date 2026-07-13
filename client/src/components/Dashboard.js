@@ -5,7 +5,7 @@ import { toast, Toaster } from 'react-hot-toast';
 
 import AdminUserManagement from './AdminUserManagement';
 import AdminTeamManagement from './AdminTeamManagement';
-import AdminReport from './AdminReport'; // RESTORED YOUR REPORT FILE
+import Reports from './Reports'; // <-- FIXED: Pointing to the new unified Reports file
 import Tasks from './Tasks';
 import Chat from './Chat';
 import socket, { connectSocket, disconnectSocket } from '../socket';
@@ -70,7 +70,6 @@ export default function Dashboard() {
     if (canCreateStaff) tabs.push({ key: 'users', label: 'User Management' });
   }
 
-  // Default active tab based on role
   useEffect(() => {
     if (isSuperAdmin) setActiveTab('users');
     else if (!activeTab) setActiveTab('chat');
@@ -110,7 +109,6 @@ export default function Dashboard() {
     fetchTaskStats();
   }, [user]);
 
-  /* ---------- Global Socket Handler ---------- */
   useEffect(() => {
     if (!user) return;
     connectSocket();
@@ -253,10 +251,10 @@ export default function Dashboard() {
 
           {activeTab === 'teams' && <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6"><AdminTeamManagement teamRefreshKey={teamRefreshKey} /></div>}
           
-          {/* REPORTS ARE BACK */}
+          {/* THE NEW UNIFIED REPORTS ENGINE */}
           {activeTab === 'report' && (
-            <div className="max-w-7xl mx-auto animate-slide-up glass-card p-6">
-              <AdminReport refreshKey={taskRefreshKey} />
+            <div className="max-w-7xl mx-auto animate-slide-up">
+              <Reports />
             </div>
           )}
 
