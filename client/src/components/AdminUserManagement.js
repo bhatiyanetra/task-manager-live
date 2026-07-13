@@ -4,22 +4,19 @@ import API from '../api';
 import { toast } from 'react-hot-toast';
 
 export default function AdminUserManagement() {
-  const { user, permissions } = useAuth();
+  const { user } = useAuth();
   const [users, setUsers] = useState([]);
-  const [newUser, setNewUser] = useState({ username: '', email: '', password: '', role: 'staff' });
-  const [editingPerms, setEditingPerms] = useState(null);
-  const [perms, setPerms] = useState({
-    can_chat: false,
-    can_tasks: false,
-    can_teams: false,
-    can_report: false,
-    can_create_staff: false,
-    can_view_staff_tasks: false,
-  });
+  const [newUser, setNewUser] = useState({ username: '', email: '', password: '', role: 'office_member' });
+  
+  // Squad Management State
+  const [squadModal, setSquadModal] = useState({ isOpen: false, headId: null, headName: '' });
+  const [selectedMembers, setSelectedMembers] = useState([]);
 
-  const isAdmin = user?.role === 'admin';
-  const canCreateStaff = isAdmin || permissions?.can_create_staff;
-  const canDelete = isAdmin || permissions?.can_create_staff;
+  // Determine allowed roles based on the logged-in user
+  const isSuperAdmin = user?.role === 'super_admin';
+  const availableRoles = isSuperAdmin 
+    ? [{ value: 'admin', label: 'Admin' }, { value: 'head', label: 'Head' }, { value: 'office_member', label: 'Office Member' }]
+    : [{ value: 'head', label: 'Head' }, { value: 'office_member', label: 'Office Member' }];
 
   const fetchUsers = async () => {
     try {
@@ -32,51 +29,20 @@ export default function AdminUserManagement() {
 
   useEffect(() => { fetchUsers(); }, []);
 
-  const handleCreateStaff = async (e) => {
+  const handleCreateUser = async (e) => {
     e.preventDefault();
     try {
-      await API.post('/auth/register', newUser);
-      setNewUser({ username: '', email: '', password: '', role: 'staff' });
-      toast.success('Staff account created successfully!');
+      await API.post('/auth/register-user', newUser);
+      setNewUser({ username: '', email: '', password: '', role: 'office_member' });
+      toast.success(`${newUser.role.replace('_', ' ').toUpperCase()} created successfully!`);
       fetchUsers();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to create user');
     }
   };
 
-  const openPermissions = async (u) => {
-    setEditingPerms(u.id);
-    try {
-      const res = await API.get(`/users/${u.id}/permissions`);
-      const data = res.data;
-      setPerms({
-        can_chat: data.can_chat || false,
-        can_tasks: data.can_tasks || false,
-        can_teams: data.can_teams || false,
-        can_report: data.can_report || false,
-        can_create_staff: data.can_create_staff || false,
-        can_view_staff_tasks: data.can_view_staff_tasks || false,
-      });
-    } catch (err) {
-      console.error(err);
-      setPerms({
-        can_chat: false, can_tasks: false, can_teams: false,
-        can_report: false, can_create_staff: false, can_view_staff_tasks: false,
-      });
-    }
-  };
-
-  const updatePermissions = async (userId) => {
-    try {
-      await API.put(`/users/${userId}/permissions`, perms);
-      setEditingPerms(null);
-      toast.success('Permissions updated successfully!');
-    } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to update permissions');
-    }
-  };
-
   const deleteUser = async (userId) => {
+    if (!window.confirm("Are you sure you want to delete this user?")) return;
     try {
       await API.delete(`/users/${userId}`);
       toast.success('User deleted successfully!');
@@ -86,161 +52,202 @@ export default function AdminUserManagement() {
     }
   };
 
-  return (
-    <div className="space-y-8 animate-fade-in">
-      {canCreateStaff && (
-        <div className="bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-3xl p-6 sm:p-8 shadow-sm transition-all hover:shadow-md">
-          <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
-            <span className="p-2 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-xl">✨</span> 
-            Create Staff Account
-          </h3>
-          <form onSubmit={handleCreateStaff} className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-            <div>
-              <label htmlFor="username" className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wide">Username</label>
-              <input
-                id="username"
-                name="username"
-                autoComplete="off"
-                placeholder="e.g. jdoe"
-                value={newUser.username}
-                onChange={(e) => setNewUser({...newUser, username: e.target.value})}
-                className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="email" className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wide">Email</label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="off"
-                placeholder="jdoe@company.com"
-                value={newUser.email}
-                onChange={(e) => setNewUser({...newUser, email: e.target.value})}
-                className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="password" className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wide">Password</label>
-              <input
-                id="password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                placeholder="••••••••"
-                value={newUser.password}
-                onChange={(e) => setNewUser({...newUser, password: e.target.value})}
-                className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                required
-              />
-            </div>
-            <div className="sm:col-span-3 pt-2 border-t border-gray-100 dark:border-gray-700/50 flex justify-end">
-              <button
-                type="submit"
-                className="bg-indigo-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-indigo-700 shadow-md shadow-indigo-500/20 hover-elevate transition-all"
-              >
-                Create Staff
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+  // --- SQUAD MANAGEMENT LOGIC ---
+  const officeMembers = users.filter(u => u.role === 'office_member');
 
-      <div className="bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-3xl shadow-sm overflow-hidden">
-        <div className="px-6 py-5 border-b border-gray-100 dark:border-gray-700">
-          <h3 className="text-xl font-bold text-gray-900 dark:text-white">User Directory</h3>
+  const openSquadModal = (headUser) => {
+    // Pre-select members that already report to this head
+    const currentSquad = users.filter(u => u.reports_to === headUser.id).map(u => u.id);
+    setSelectedMembers(currentSquad);
+    setSquadModal({ isOpen: true, headId: headUser.id, headName: headUser.username });
+  };
+
+  const toggleMemberSelection = (memberId) => {
+    setSelectedMembers(prev => 
+      prev.includes(memberId) ? prev.filter(id => id !== memberId) : [...prev, memberId]
+    );
+  };
+
+  const handleSaveSquad = async () => {
+    try {
+      await API.put(`/users/${squadModal.headId}/assign-members`, { memberIds: selectedMembers });
+      toast.success(`Squad updated for ${squadModal.headName}`);
+      setSquadModal({ isOpen: false, headId: null, headName: '' });
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to assign squad');
+    }
+  };
+
+  return (
+    <div className="space-y-8 animate-fade-in relative z-10">
+      
+      {/* 1. PREMIUM CREATION FORM */}
+      <div className="backdrop-blur-xl bg-white/[0.02] border border-white/[0.05] rounded-3xl p-6 sm:p-8 shadow-[0_0_40px_rgba(0,0,0,0.3)] relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+        
+        <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-3 relative z-10">
+          <div className="w-10 h-10 bg-gradient-to-tr from-indigo-500 to-purple-500 rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(99,102,241,0.4)]">
+            <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" /></svg>
+          </div>
+          Register New Staff
+        </h3>
+        
+        <form onSubmit={handleCreateUser} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 relative z-10">
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-gray-400 uppercase tracking-wider ml-1">Username</label>
+            <input required placeholder="jdoe" value={newUser.username} onChange={(e) => setNewUser({...newUser, username: e.target.value})}
+              className="w-full px-4 py-3 bg-white/[0.03] border border-white/[0.1] text-white rounded-xl focus:bg-white/[0.05] focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder-gray-600" 
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-gray-400 uppercase tracking-wider ml-1">Email</label>
+            <input required type="email" placeholder="you@company.com" value={newUser.email} onChange={(e) => setNewUser({...newUser, email: e.target.value})}
+              className="w-full px-4 py-3 bg-white/[0.03] border border-white/[0.1] text-white rounded-xl focus:bg-white/[0.05] focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder-gray-600" 
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-gray-400 uppercase tracking-wider ml-1">Password</label>
+            <input required type="password" placeholder="••••••••" value={newUser.password} onChange={(e) => setNewUser({...newUser, password: e.target.value})}
+              className="w-full px-4 py-3 bg-white/[0.03] border border-white/[0.1] text-white rounded-xl focus:bg-white/[0.05] focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder-gray-600" 
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-gray-400 uppercase tracking-wider ml-1">Role</label>
+            <select value={newUser.role} onChange={(e) => setNewUser({...newUser, role: e.target.value})}
+              className="w-full px-4 py-3 bg-[#0f121b] border border-white/[0.1] text-white rounded-xl focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all appearance-none cursor-pointer" 
+            >
+              {availableRoles.map(r => (
+                <option key={r.value} value={r.value}>{r.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-4 flex justify-end mt-2">
+            <button type="submit" className="bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white px-8 py-3 rounded-xl font-bold tracking-wide shadow-[0_0_15px_rgba(99,102,241,0.4)] hover:shadow-[0_0_25px_rgba(168,85,247,0.6)] transition-all border border-white/10">
+              Create Account
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* 2. PREMIUM USER DIRECTORY */}
+      <div className="backdrop-blur-xl bg-white/[0.02] border border-white/[0.05] rounded-3xl overflow-hidden shadow-[0_0_40px_rgba(0,0,0,0.3)]">
+        <div className="px-8 py-6 border-b border-white/[0.05] flex justify-between items-center bg-white/[0.01]">
+          <h3 className="text-xl font-bold text-white tracking-tight">Organization Roster</h3>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
-              <tr>
-                <th className="text-left px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Username</th>
-                <th className="text-left px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Email</th>
-                <th className="text-left px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Role</th>
-                <th className="text-left px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-white/[0.02] border-b border-white/[0.05]">
+                <th className="px-8 py-5 text-xs font-bold text-gray-400 uppercase tracking-widest">Employee</th>
+                <th className="px-8 py-5 text-xs font-bold text-gray-400 uppercase tracking-widest">Role</th>
+                <th className="px-8 py-5 text-xs font-bold text-gray-400 uppercase tracking-widest">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-700/50">
+            <tbody className="divide-y divide-white/[0.05]">
               {users.map(u => (
-                <tr key={u.id} className={`hover:bg-gray-50/50 dark:hover:bg-gray-700/30 transition-colors ${editingPerms === u.id ? 'bg-indigo-50/50 dark:bg-indigo-900/10' : ''}`}>
-                  <td className="px-6 py-5 whitespace-nowrap text-sm font-bold text-gray-900 dark:text-white">{u.username}</td>
-                  <td className="px-6 py-5 whitespace-nowrap text-sm text-gray-600 dark:text-gray-300">{u.email}</td>
-                  <td className="px-6 py-5 whitespace-nowrap">
-                    <span className={`inline-flex px-3 py-1 rounded-full text-xs font-bold tracking-wide ${
-                      u.role === 'admin' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
-                    }`}>
-                      {u.role.toUpperCase()}
-                    </span>
+                <tr key={u.id} className="hover:bg-white/[0.02] transition-colors group">
+                  <td className="px-8 py-5">
+                    <div className="flex items-center">
+                      <div className="h-10 w-10 rounded-full bg-gradient-to-tr from-indigo-500/20 to-purple-500/20 border border-white/10 flex items-center justify-center font-bold text-indigo-300 shadow-inner">
+                        {u.username.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="ml-4">
+                        <div className="text-sm font-bold text-gray-200 group-hover:text-white transition-colors">{u.username}</div>
+                        <div className="text-xs text-gray-500">{u.email}</div>
+                      </div>
+                    </div>
                   </td>
-                  <td className="px-6 py-5 whitespace-nowrap text-sm">
-                    {u.role === 'staff' && (
-                      editingPerms === u.id ? (
-                        <div className="space-y-4 animate-scale-in">
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-white dark:bg-gray-800 p-5 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm">
-                            <label htmlFor={`can_chat_${u.id}`} className="flex items-center space-x-3 cursor-pointer group">
-                              <input id={`can_chat_${u.id}`} name="can_chat" type="checkbox" checked={perms.can_chat} onChange={(e) => setPerms({...perms, can_chat: e.target.checked})} className="w-5 h-5 rounded-md border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
-                              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Chat</span>
-                            </label>
-                            <label htmlFor={`can_tasks_${u.id}`} className="flex items-center space-x-3 cursor-pointer group">
-                              <input id={`can_tasks_${u.id}`} name="can_tasks" type="checkbox" checked={perms.can_tasks} onChange={(e) => setPerms({...perms, can_tasks: e.target.checked})} className="w-5 h-5 rounded-md border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
-                              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Tasks</span>
-                            </label>
-                            <label htmlFor={`can_teams_${u.id}`} className="flex items-center space-x-3 cursor-pointer group">
-                              <input id={`can_teams_${u.id}`} name="can_teams" type="checkbox" checked={perms.can_teams} onChange={(e) => setPerms({...perms, can_teams: e.target.checked})} className="w-5 h-5 rounded-md border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
-                              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Teams</span>
-                            </label>
-                            <label htmlFor={`can_report_${u.id}`} className="flex items-center space-x-3 cursor-pointer group">
-                              <input id={`can_report_${u.id}`} name="can_report" type="checkbox" checked={perms.can_report} onChange={(e) => setPerms({...perms, can_report: e.target.checked})} className="w-5 h-5 rounded-md border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
-                              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Reports</span>
-                            </label>
-                            <label htmlFor={`can_create_staff_${u.id}`} className="flex items-center space-x-3 cursor-pointer group">
-                              <input id={`can_create_staff_${u.id}`} name="can_create_staff" type="checkbox" checked={perms.can_create_staff} onChange={(e) => setPerms({...perms, can_create_staff: e.target.checked})} className="w-5 h-5 rounded-md border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
-                              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">Create Staff</span>
-                            </label>
-                            <label htmlFor={`can_view_staff_tasks_${u.id}`} className="flex items-center space-x-3 cursor-pointer group">
-                              <input id={`can_view_staff_tasks_${u.id}`} name="can_view_staff_tasks" type="checkbox" checked={perms.can_view_staff_tasks} onChange={(e) => setPerms({...perms, can_view_staff_tasks: e.target.checked})} className="w-5 h-5 rounded-md border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
-                              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">View Staff Tasks</span>
-                            </label>
-                          </div>
-                          <div className="flex space-x-3">
-                            <button onClick={() => updatePermissions(u.id)} className="bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold hover:bg-indigo-700 hover-elevate transition-all shadow-md shadow-indigo-500/20">
-                              Save Permissions
-                            </button>
-                            <button onClick={() => setEditingPerms(null)} className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 px-5 py-2.5 rounded-xl text-sm font-bold hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center space-x-3">
-                          <button onClick={() => openPermissions(u)} className="bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 px-4 py-2 rounded-lg text-sm font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors">
-                            Edit Permissions
-                          </button>
-                          {canDelete && (
-                            <button onClick={() => deleteUser(u.id)} className="text-gray-400 hover:text-red-600 dark:hover:text-red-400 p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors" title="Delete User">
-                              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
-                            </button>
-                          )}
-                        </div>
-                      )
+                  <td className="px-8 py-5">
+                    <span className={`inline-flex px-3 py-1 rounded-lg text-xs font-bold tracking-wide border ${
+                      u.role === 'super_admin' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' :
+                      u.role === 'admin' ? 'bg-purple-500/10 text-purple-400 border-purple-500/20' : 
+                      u.role === 'head' ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' : 
+                      'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                    }`}>
+                      {u.role.replace('_', ' ').toUpperCase()}
+                    </span>
+                    {u.role === 'office_member' && u.reports_to && (
+                       <div className="text-xs text-gray-500 mt-1">
+                         Reports to: <span className="text-indigo-400">{users.find(h => h.id === u.reports_to)?.username || 'Unknown'}</span>
+                       </div>
                     )}
-                    {u.role === 'admin' && (
-                      <span className="text-gray-400 text-xs italic">No actions</span>
-                    )}
+                  </td>
+                  <td className="px-8 py-5 text-sm font-medium">
+                    <div className="flex items-center gap-4">
+                      {u.role === 'head' && (
+                        <button onClick={() => openSquadModal(u)} className="text-indigo-400 hover:text-indigo-300 font-bold transition-colors flex items-center gap-1.5">
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
+                          Manage Squad
+                        </button>
+                      )}
+                      
+                      {u.role !== 'super_admin' && (u.role !== 'admin' || isSuperAdmin) && (
+                        <button onClick={() => deleteUser(u.id)} className="text-red-400 hover:text-red-300 font-bold transition-colors">
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
               {users.length === 0 && (
                 <tr>
-                  <td colSpan="4" className="px-6 py-12 text-center text-gray-400">No users found</td>
+                  <td colSpan="3" className="px-8 py-12 text-center text-gray-500 font-medium">No users found in this organization.</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* 3. GLASSMORPHISM SQUAD ASSIGNMENT MODAL */}
+      {squadModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
+          <div className="bg-[#0f121b] border border-white/10 rounded-3xl w-full max-w-md shadow-[0_0_60px_rgba(0,0,0,0.8)] overflow-hidden">
+            <div className="px-6 py-5 border-b border-white/[0.05] flex justify-between items-center bg-white/[0.02]">
+              <h3 className="text-lg font-bold text-white">Assign Squad to <span className="text-indigo-400">{squadModal.headName}</span></h3>
+              <button onClick={() => setSquadModal({ isOpen: false, headId: null, headName: '' })} className="text-gray-400 hover:text-white transition-colors">
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+            
+            <div className="p-6 max-h-[60vh] overflow-y-auto">
+              <p className="text-sm text-gray-400 mb-4">Select the Office Members that will report directly to this Head.</p>
+              
+              <div className="space-y-2">
+                {officeMembers.length === 0 ? (
+                  <div className="text-center py-6 text-gray-500 text-sm border border-white/5 rounded-xl bg-white/[0.02]">
+                    No office members available to assign.
+                  </div>
+                ) : (
+                  officeMembers.map(member => (
+                    <label key={member.id} className={`flex items-center p-3 rounded-xl border cursor-pointer transition-all ${selectedMembers.includes(member.id) ? 'bg-indigo-500/10 border-indigo-500/30' : 'bg-white/[0.02] border-white/5 hover:bg-white/[0.04]'}`}>
+                      <input type="checkbox" checked={selectedMembers.includes(member.id)} onChange={() => toggleMemberSelection(member.id)}
+                        className="w-4 h-4 rounded border-gray-600 bg-white/5 text-indigo-500 focus:ring-indigo-500 focus:ring-offset-gray-900 cursor-pointer" 
+                      />
+                      <div className="ml-3">
+                        <p className="text-sm font-bold text-gray-200">{member.username}</p>
+                        <p className="text-xs text-gray-500">{member.email}</p>
+                      </div>
+                    </label>
+                  ))
+                )}
+              </div>
+            </div>
+            
+            <div className="p-5 border-t border-white/[0.05] bg-white/[0.01] flex justify-end gap-3">
+              <button onClick={() => setSquadModal({ isOpen: false, headId: null, headName: '' })} className="px-5 py-2.5 text-sm font-bold text-gray-400 hover:text-white transition-colors">
+                Cancel
+              </button>
+              <button onClick={handleSaveSquad} className="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2.5 rounded-xl text-sm font-bold shadow-[0_0_15px_rgba(99,102,241,0.3)] transition-all">
+                Save Assignments
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

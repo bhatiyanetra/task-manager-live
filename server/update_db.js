@@ -1,20 +1,27 @@
 require('dotenv').config();
-const { Pool } = require('pg'); 
+const { Pool } = require('pg');
 
-// This now points to your cloud environment variable and requires secure SSL
-const pool = new Pool({ 
+const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false
-  }
-}); 
-
-pool.query("ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_recurrence_type_check; ALTER TABLE tasks ADD CONSTRAINT tasks_recurrence_type_check CHECK (recurrence_type IN ('none', 'daily', 'weekly', 'monthly', 'yearly'));")
-.then(() => { 
-  console.log('✅ Cloud database successfully updated!'); 
-  process.exit(0); 
-})
-.catch((err) => {
-  console.error('❌ Error updating database:', err);
-  process.exit(1);
+  ssl: { rejectUnauthorized: false }
 });
+
+async function updateDB() {
+  try {
+    console.log('Upgrading database schema for Head/Member hierarchy...');
+    
+    // Adds the reports_to column, linking it to the users table
+    await pool.query(`
+      ALTER TABLE users 
+      ADD COLUMN IF NOT EXISTS reports_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
+    `);
+    
+    console.log('✅ Database upgraded successfully! The reports_to column is live.');
+  } catch (err) {
+    console.error('❌ Error updating database:', err);
+  } finally {
+    pool.end();
+  }
+}
+
+updateDB();
