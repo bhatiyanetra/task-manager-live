@@ -12,19 +12,17 @@ function RootRedirect() {
   if (loading) return null;
   if (!user) return <Navigate to="/login" />;
   
-  // FIX: Added 'owner' to the God-Tier redirect
-  if (user.role === 'super_admin' || user.role === 'owner' || user.role === 'admin') {
+  // Maps Owner to Super Admin seamlessly
+  if (user.role === 'super_admin' || user.role === 'admin' || user.role === 'owner') {
     return <Navigate to="/admin" />;
   }
   return <Navigate to="/staff" />;
 }
 
-function AdminOrSuperAdminRoute({ children }) {
+function AdminRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" />;
-  
-  // FIX: Allowing 'owner' to bypass the security block
   if (user.role !== 'admin' && user.role !== 'super_admin' && user.role !== 'owner') {
     return <Navigate to="/" />;
   }
@@ -39,19 +37,8 @@ export default function App() {
           <Router>
             <Routes>
               <Route path="/login" element={<Login />} />
-              
-              <Route path="/admin" element={
-                <AdminOrSuperAdminRoute>
-                  <Dashboard />
-                </AdminOrSuperAdminRoute>
-              } />
-              
-              <Route path="/staff" element={
-                <ProtectedRoute>
-                  <Dashboard />
-                </ProtectedRoute>
-              } />
-              
+              <Route path="/admin" element={<AdminRoute><Dashboard /></AdminRoute>} />
+              <Route path="/staff" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
               <Route path="/" element={<RootRedirect />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>

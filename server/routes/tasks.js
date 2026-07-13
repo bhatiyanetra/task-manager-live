@@ -34,7 +34,7 @@ router.post('/', authenticate, async (req, res) => {
   const {
     title, description, assigned_to, team_id, estimated_minutes, due_date,
     recurrence_type, recurrence_time, recurrence_day, recurrence_date,
-    reminder_at, priority
+    reminder_at, priority, is_pinned
   } = req.body;
 
   if (!title) return res.status(400).json({ error: 'Title is required' });
@@ -78,13 +78,13 @@ router.post('/', authenticate, async (req, res) => {
 
     const task = await client.query(
       `INSERT INTO tasks (title, description, assigned_to, team_id, created_by, estimated_minutes, due_date,
-        is_personal, is_recurring, recurrence_type, recurrence_time, recurrence_day, recurrence_date, reminder_at, priority)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+        is_personal, is_recurring, recurrence_type, recurrence_time, recurrence_day, recurrence_date, reminder_at, priority, is_pinned)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
        RETURNING *`,
       [
         title, description, effectiveAssignee, team_id || null, req.user.id, minutes,
         due_date || null, isPersonalTask, isRecurring, recurrence_type || null,
-        recurrence_time || null, recurrence_day || null, recurrence_date || null, reminder_at || null, priority || 'medium'
+        recurrence_time || null, recurrence_day || null, recurrence_date || null, reminder_at || null, priority || 'medium', is_pinned || false
       ]
     );
     const parentTask = task.rows[0];
@@ -93,9 +93,9 @@ router.post('/', authenticate, async (req, res) => {
       const nextDue = calculateNextDue(recurrence_type, recurrence_time, recurrence_day, recurrence_date, new Date());
       if (nextDue) {
         await client.query(
-          `INSERT INTO tasks (title, description, assigned_to, created_by, due_date, is_personal, parent_task_id, priority)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [title, description, req.user.id, req.user.id, nextDue, true, parentTask.id, priority || 'medium']
+          `INSERT INTO tasks (title, description, assigned_to, created_by, due_date, is_personal, parent_task_id, priority, is_pinned)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [title, description, req.user.id, req.user.id, nextDue, true, parentTask.id, priority || 'medium', is_pinned || false]
         );
       }
     }
@@ -156,7 +156,7 @@ router.post('/', authenticate, async (req, res) => {
   }
 });
 
-// GET /api/tasks – active, non‑personal tasks (Now sorts by Pinned first)
+// GET /api/tasks – active, non‑personal tasks
 router.get('/', authenticate, async (req, res) => {
   const pool = req.app.get('pool');
   try {
@@ -189,7 +189,7 @@ router.get('/', authenticate, async (req, res) => {
   }
 });
 
-// GET /api/tasks/me/personal – current user's personal tasks (Now sorts by Pinned first)
+// GET /api/tasks/me/personal – current user's personal tasks
 router.get('/me/personal', authenticate, async (req, res) => {
   const pool = req.app.get('pool');
   try {

@@ -1,40 +1,68 @@
 const express = require('express');
 const router = express.Router();
-const bcrypt = require('bcrypt');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { authenticate } = require('../middleware/auth');
 
-// 🔴 THE DATABASE UPGRADER (Run this to add the 'department' column!)
-router.get('/fix-db', async (req, res) => {
+// POST /api/auth/register (For New Company Creation)
+router.post('/register', async (req, res) => {
   const pool = req.app.get('pool');
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS companies (
-        id SERIAL PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-    `);
-    
-    await pool.query(`
-      ALTER TABLE users 
-      ADD COLUMN IF NOT EXISTS company_id INTEGER REFERENCES companies(id),
-      ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255),
-      ADD COLUMN IF NOT EXISTS role VARCHAR(50) DEFAULT 'office_member',
-      ADD COLUMN IF NOT EXISTS department VARCHAR(255);
-    `);
+  const { company_name, email, password } = req.body;
 
-    // Safely migrate any old "staff" users to "office_member" to prevent bugs
-    await pool.query(`UPDATE users SET role = 'office_member' WHERE role = 'staff'`);
-    
-    res.status(200).send("✅ HIERARCHY UPGRADED! The 'department' column is added and roles are set.");
+  // Enforce strict validation
+  if (!company_name || !email || !password) {
+    return res.status(400).json({ error: 'Company Name, Email, and Password are required.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // 1. Ensure email doesn't already exist
+    const existing = await client.query('SELECT id FROM users WHERE email = $1', [email]);
+    if (existing.rows.length > 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'This email is already registered.' });
+    }
+
+    // 2. Create the new Company
+    const compRes = await client.query(
+      'INSERT INTO companies (name) VALUES ($1) RETURNING id',
+      [company_name.trim()]
+    );
+    const newCompanyId = compRes.rows[0].id;
+
+    // 3. Auto-generate the username and hash the password
+    const generatedUsername = `${company_name.trim()} Admin`;
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    // 4. Create the Super Admin user linked to the new company
+    const userRes = await client.query(
+      `INSERT INTO users (username, email, password, role, company_id) 
+       VALUES ($1, $2, $3, 'super_admin', $4) 
+       RETURNING id, username, email, role, company_id`,
+      [generatedUsername, email, hashedPassword, newCompanyId]
+    );
+
+    await client.query('COMMIT');
+
+    const user = userRes.rows[0];
+    const token = jwt.sign(
+      { userId: user.id, role: user.role, company_id: user.company_id },
+      process.env.JWT_SECRET || 'secret',
+      { expiresIn: '7d' }
+    );
+
+    res.status(201).json({ user, token });
   } catch (err) {
-    console.error(err);
-    res.status(500).send(`❌ DB Fix Failed: ${err.message}`);
+    await client.query('ROLLBACK');
+    console.error('Registration Backend Error:', err);
+    res.status(500).json({ error: 'Server error during registration.' });
+  } finally {
+    client.release();
   }
 });
 
-// 1. POST /api/auth/login
+// POST /api/auth/login (Standard Login)
 router.post('/login', async (req, res) => {
   const pool = req.app.get('pool');
   const { email, password } = req.body;
@@ -43,99 +71,23 @@ router.post('/login', async (req, res) => {
 
   try {
     const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
+    if (result.rows.length === 0) return res.status(400).json({ error: 'Invalid credentials.' });
+
     const user = result.rows[0];
-    if (!user) return res.status(401).json({ error: 'Invalid email or password.' });
+    const valid = await bcrypt.compare(password, user.password);
+    if (!valid) return res.status(400).json({ error: 'Invalid credentials.' });
 
-    const dbPassword = user.password || user.password_hash;
-    if (!dbPassword) return res.status(500).json({ error: 'Account error: No password in DB.' });
-
-    const valid = await bcrypt.compare(password, dbPassword); 
-    if (!valid) return res.status(401).json({ error: 'Invalid email or password.' });
-
-    const secret = process.env.JWT_SECRET || 'emergency_fallback_secret_key_2026';
     const token = jwt.sign(
-      { id: user.id, role: user.role, username: user.username, company_id: user.company_id, department: user.department },
-      secret,
-      { expiresIn: '8h' }
+      { userId: user.id, role: user.role, company_id: user.company_id },
+      process.env.JWT_SECRET || 'secret',
+      { expiresIn: '7d' }
     );
 
-    delete user.password;
-    delete user.password_hash;
-    res.json({ token, user });
+    delete user.password; // Never send password back
+    res.json({ user, token });
   } catch (err) {
-    res.status(500).json({ error: `Login Crash: ${err.message}` });
-  }
-});
-
-// 2. POST /api/auth/register-owner
-router.post('/register-owner', async (req, res) => {
-  const pool = req.app.get('pool');
-  const { companyName, username, email, password } = req.body;
-
-  if (!companyName || !username || !email || !password) {
-    return res.status(400).json({ error: 'All fields are required.' });
-  }
-
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-
-    const companyResult = await client.query(
-      'INSERT INTO companies (name) VALUES ($1) RETURNING id',
-      [companyName]
-    );
-    const newCompanyId = companyResult.rows[0].id;
-
-    const hashed = await bcrypt.hash(password, 10);
-    
-    // Assigns 'owner' role and default 'Executive' department
-    const userResult = await client.query(
-      'INSERT INTO users (company_id, username, email, password, role, department) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, username, email, role, department, company_id',
-      [newCompanyId, username, email, hashed, 'owner', 'Executive']
-    );
-
-    await client.query('COMMIT');
-    res.status(201).json(userResult.rows[0]);
-  } catch (err) {
-    await client.query('ROLLBACK');
-    if (err.code === '23505') return res.status(400).json({ error: 'Email already exists.' });
-    res.status(500).json({ error: `DB Crash: ${err.message}` });
-  } finally {
-    client.release();
-  }
-});
-
-// 3. POST /api/auth/register-user
-router.post('/register-user', authenticate, async (req, res) => {
-  const pool = req.app.get('pool');
-  const { username, email, password, role, department } = req.body; // <--- Department added here
-
-  if (req.user.role !== 'owner' && req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Must be Owner or Admin to create users.' });
-  }
-
-  if (!username || !email || !password) {
-    return res.status(400).json({ error: 'Username, email, and password are required.' });
-  }
-
-  try {
-    const hashed = await bcrypt.hash(password, 10);
-    
-    // Exact mapping for your new hierarchy
-    let newRole = 'office_member';
-    if (role === 'admin') newRole = 'admin';
-    if (role === 'head') newRole = 'head';
-
-    const finalDepartment = (newRole === 'head') ? (department || 'General') : (department || null);
-
-    const result = await pool.query(
-      'INSERT INTO users (company_id, username, email, password, role, department) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, username, email, role, department, company_id',
-      [req.user.company_id, username, email, hashed, newRole, finalDepartment]
-    );
-    res.status(201).json(result.rows[0]);
-  } catch (err) {
-    if (err.code === '23505') return res.status(400).json({ error: 'Email already exists.' });
-    res.status(500).json({ error: `Registration Crash: ${err.message}` });
+    console.error('Login Backend Error:', err);
+    res.status(500).json({ error: 'Server error during login.' });
   }
 });
 
