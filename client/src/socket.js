@@ -1,25 +1,33 @@
 import { io } from 'socket.io-client';
 
-// NUCLEAR OPTION: Hardcoding the exact Render URL to completely bypass Vercel bugs
 const SOCKET_URL = 'https://task-manager-live-myx3.onrender.com';
 
-const socket = io(SOCKET_URL, {
-  transports: ['websocket'],
-});
+let socket = null;
 
-// The function we fixed last time
-export const connectSocket = (userId) => {
-  if (userId) {
-    socket.emit('setup', userId);
-  } else {
-    socket.connect();
-  }
+export const connectSocket = () => {
+  if (socket?.connected) return socket;
+
+  const token = localStorage.getItem('token');
+  socket = io(SOCKET_URL, {
+    auth: { token },
+    transports: ['websocket'],
+    autoConnect: false,
+  });
+
+  socket.on('connect_error', (err) => {
+    if (err.message === 'Authentication error') {
+      window.dispatchEvent(new Event('socket_auth_error'));
+    }
+  });
+
+  socket.connect();
+  return socket;
 };
 
-// The NEW missing function causing today's headache!
 export const disconnectSocket = () => {
   if (socket) {
     socket.disconnect();
+    socket = null;
   }
 };
 

@@ -1,48 +1,45 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   body {
-    @apply antialiased text-gray-900 bg-gray-50;
+    @apply bg-[#0a0d14] text-gray-100 font-sans antialiased selection:bg-indigo-500/30;
     font-family: 'Inter', sans-serif;
   }
 }
 
 @layer utilities {
   .glass {
-    @apply bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border border-white/20 dark:border-gray-700/50 shadow-[0_8px_30px_rgb(0,0,0,0.04)];
+    @apply bg-white/[0.02] backdrop-blur-xl border border-white/[0.05];
   }
-  .glass-card {
-    @apply bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm border border-gray-100 dark:border-gray-700/50 shadow-sm rounded-xl transition-all duration-300;
+  .glass-hover {
+    @apply hover:bg-white/[0.04] hover:border-white/[0.08] transition-all duration-200;
   }
-  .hover-elevate {
-    @apply hover:-translate-y-1 hover:shadow-lg transition-all duration-300;
+  .glass-input {
+    @apply bg-[#0f121b] border border-white/[0.1] text-white rounded-xl h-12 px-5 focus:ring-2 focus:ring-indigo-500/50 focus:outline-none transition-all placeholder-gray-600;
+  }
+  .cursor-glow {
+    @apply relative;
+  }
+  .cursor-glow::before {
+    content: "";
+    @apply absolute -inset-px rounded-[inherit] opacity-0 transition-opacity duration-300 pointer-events-none;
+    background: radial-gradient(600px circle at var(--mouse-x, 0) var(--mouse-y, 0), rgba(99,102,241,0.15), transparent 40%);
+  }
+  .cursor-glow:hover::before {
+    @apply opacity-100;
   }
 }
 
-/* Custom Scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  @apply bg-gray-300 dark:bg-gray-600 rounded-full;
-}
-::-webkit-scrollbar-thumb:hover {
-  @apply bg-gray-400 dark:bg-gray-500;
-}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { @apply bg-white/10 rounded-full hover:bg-white/20 transition-colors; }
 
-/* Dropdown Animation */
-@keyframes fadeInScale {
-  from { opacity: 0; transform: scale(0.95) translateY(-4px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
-}
-.animate-fade-in {
-  animation: fadeInScale 0.12s ease-out;
-}
+@keyframes slide-up { 0% { transform: translateY(10px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+@keyframes fade-in { 0% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-5px); } }
+.animate-slide-up { animation: slide-up 0.2s ease-out forwards; }
+.animate-fade-in { animation: fade-in 0.3s ease-out forwards; }
+.animate-shake { animation: shake 0.4s ease-in-out; }

@@ -13,26 +13,17 @@ export function AuthProvider({ children }) {
   const [permissions, setPermissions] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchPermissions = async () => {
-    try {
-      const res = await API.get('/users/me/permissions');
-      setPermissions(res.data);
-    } catch (err) {
-      setPermissions({});
-    }
-  };
-
+  // Restore session on mount
   useEffect(() => {
-    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const token = localStorage.getItem('token');
     if (token) {
       API.get('/auth/me')
         .then((res) => {
           setUser(res.data);
-          return fetchPermissions();
+          return API.get('/users/me/permissions').then(r => setPermissions(r.data)).catch(() => setPermissions({}));
         })
         .catch(() => {
           localStorage.removeItem('token');
-          sessionStorage.removeItem('token');
           setUser(null);
         })
         .finally(() => setLoading(false));
@@ -41,36 +32,29 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Listen for socket auth errors
   useEffect(() => {
-    const handleForceLogout = () => {
-      console.warn("Security violation or expired token. Forcing logout.");
-      logout();
+    const handler = () => {
+      localStorage.removeItem('token');
+      setUser(null);
+      setPermissions(null);
     };
-    window.addEventListener('socket_auth_error', handleForceLogout);
-    return () => window.removeEventListener('socket_auth_error', handleForceLogout);
+    window.addEventListener('socket_auth_error', handler);
+    return () => window.removeEventListener('socket_auth_error', handler);
   }, []);
 
-  // NEW: Added rememberMe parameter
-  const login = async (email, password, rememberMe) => {
-    const res = await API.post('/auth/login', { email, password });
-    
-    // Auto-login logic
-    if (rememberMe) {
-      localStorage.setItem('token', res.data.token);
-    } else {
-      sessionStorage.setItem('token', res.data.token);
-    }
-    
-    setUser(res.data.user);
-    await fetchPermissions();
+  // MATCHES Login.js: login(userObject, tokenString)
+  const login = (userData, token) => {
+    localStorage.setItem('token', token);
+    setUser(userData);
+    API.get('/users/me/permissions').then(r => setPermissions(r.data)).catch(() => setPermissions({}));
   };
 
   const logout = () => {
     localStorage.removeItem('token');
-    sessionStorage.removeItem('token');
     setUser(null);
     setPermissions(null);
-    disconnectSocket(); 
+    disconnectSocket();
   };
 
   const value = { user, permissions, loading, login, logout };
