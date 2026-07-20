@@ -1,10 +1,13 @@
 import { useState, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import API from '../api';
 import { toast, Toaster } from 'react-hot-toast';
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, user } = useAuth();
+  const navigate = useNavigate();
+
   const [isLogin, setIsLogin] = useState(true);
   const [loading, setLoading] = useState(false);
   const [shake, setShake] = useState(false);
@@ -13,7 +16,7 @@ export default function Login() {
   const cardRef = useRef(null);
   const rafRef = useRef(null);
 
-  // Throttled cursor tracking – DOM-only, no React re‑renders
+  // Cursor glow
   const handleMouseMove = (e) => {
     if (rafRef.current) return;
     rafRef.current = requestAnimationFrame(() => {
@@ -38,6 +41,8 @@ export default function Login() {
         const res = await API.post('/auth/login', { email: form.email, password: form.password });
         toast.success('Welcome back!');
         login(res.data.user, res.data.token);
+        // Redirect immediately after login
+        navigate(res.data.user.role === 'super_admin' ? '/admin' : '/staff');
       } else {
         if (!form.companyName.trim()) {
           toast.error('Company Name is required');
@@ -45,16 +50,15 @@ export default function Login() {
           setLoading(false);
           return;
         }
-        const payload = {
+        const res = await API.post('/auth/register-owner', {
           company_name: form.companyName.trim(),
-          username: `${form.companyName.trim()} Admin`,
           email: form.email,
           password: form.password,
           role: 'super_admin'
-        };
-        const res = await API.post('/auth/register-owner', payload);
+        });
         toast.success('Workspace created!');
         login(res.data.user, res.data.token);
+        navigate('/admin');
       }
     } catch (err) {
       triggerError();
@@ -63,6 +67,11 @@ export default function Login() {
       setLoading(false);
     }
   };
+
+  // If already logged in, redirect away
+  if (user) {
+    return null;   // navigate() already called above
+  }
 
   return (
     <div className="min-h-screen w-full flex items-center justify-center p-6 relative overflow-hidden bg-[#0a0d14]" onMouseMove={handleMouseMove}>
