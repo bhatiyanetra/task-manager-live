@@ -16,19 +16,29 @@ const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: {
     folder: 'task-manager-uploads',
-    allowed_formats: ['jpg', 'png', 'jpeg', 'pdf'] // Add or remove formats as needed
+    resource_type: 'auto', // required for anything beyond plain images (video, pdf, docx, zip, ...)
+    allowed_formats: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'mov', 'webm', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'zip', 'txt'],
   },
 });
 
-const upload = multer({ storage: storage });
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB cap
+});
 
 // 3. The actual upload endpoint
-router.post('/', upload.single('file'), (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: 'No file uploaded' });
-  }
-  // Cloudinary generates a permanent URL for your database
-  res.json({ imageUrl: req.file.path });
+router.post('/', (req, res) => {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      const msg = err.code === 'LIMIT_FILE_SIZE' ? 'File is too large (25MB max)' : (err.message || 'Upload failed');
+      return res.status(400).json({ error: msg });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+    // Cloudinary generates a permanent URL for your database
+    res.json({ imageUrl: req.file.path });
+  });
 });
 
 module.exports = router;

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import API from '../api';
@@ -41,8 +41,6 @@ export default function Login() {
         const res = await API.post('/auth/login', { email: form.email, password: form.password });
         toast.success('Welcome back!');
         login(res.data.user, res.data.token);
-        // Redirect immediately after login
-        navigate(res.data.user.role === 'super_admin' ? '/admin' : '/staff');
       } else {
         if (!form.companyName.trim()) {
           toast.error('Company Name is required');
@@ -58,20 +56,26 @@ export default function Login() {
         });
         toast.success('Workspace created!');
         login(res.data.user, res.data.token);
-        navigate('/admin');
       }
+      // Redirect happens reactively in the effect below once `user` updates —
+      // handles this fresh login AND a returning user who lands on /login directly.
     } catch (err) {
       triggerError();
       toast.error(err.response?.data?.error || 'Authentication failed.');
-    } finally {
       setLoading(false);
     }
   };
 
-  // If already logged in, redirect away
-  if (user) {
-    return null;   // navigate() already called above
-  }
+  // Redirect away from /login whenever we have an authenticated user —
+  // whether that's from just submitting the form above, or from a restored
+  // session on a user who navigated to /login directly.
+  useEffect(() => {
+    if (!user) return;
+    const isPrivileged = user.role === 'super_admin' || user.role === 'admin';
+    navigate(isPrivileged ? '/admin' : '/staff', { replace: true });
+  }, [user, navigate]);
+
+  if (user) return null;
 
   return (
     <div className="min-h-screen w-full flex items-center justify-center p-6 relative overflow-hidden bg-[#0a0d14]" onMouseMove={handleMouseMove}>

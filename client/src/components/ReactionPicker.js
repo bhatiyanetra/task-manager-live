@@ -2,7 +2,7 @@ const EMOJIS = ['👍', '👎', '❤️', '🔥', '😂', '😮', '😢', '🎉'
 
 export default function ReactionPicker({ onSelect }) {
   return (
-    <div className="flex gap-1 bg-white dark:bg-gray-700 border dark:border-gray-600 rounded-full px-2 py-1 shadow-lg">
+    <div className="flex gap-1 bg-[#161a24] border border-white/[0.08] rounded-full px-2 py-1 shadow-2xl">
       {EMOJIS.map(emoji => (
         <button
           key={emoji}

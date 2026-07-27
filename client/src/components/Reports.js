@@ -44,9 +44,12 @@ export default function Reports() {
       {/* CSS Bar Chart */}
       <div className="glass rounded-3xl p-8">
         <h3 className="text-lg font-bold text-white mb-6">Team Performance</h3>
+        {filtered.length === 0 ? (
+          <p className="text-sm text-gray-500">No completed tasks in this range yet.</p>
+        ) : (
         <div className="space-y-4">
           {Object.entries(filtered.reduce((acc, t) => {
-            const name = t.assigned_username || 'Unassigned';
+            const name = t.assigned_to_username || 'Unassigned';
             if (!acc[name]) acc[name] = { total: 0, onTime: 0 };
             acc[name].total++;
             if (t.on_time) acc[name].onTime++;
@@ -61,6 +64,7 @@ export default function Reports() {
             </div>
           ))}
         </div>
+        )}
       </div>
       {/* History Table */}
       <div className="glass rounded-3xl overflow-hidden">
@@ -74,7 +78,7 @@ export default function Reports() {
                   <tr key={t.id} className="glass-hover">
                     <td className="px-8 py-5 text-sm font-bold text-white">{t.title}</td>
                     <td className="px-8 py-5 text-sm font-medium text-gray-400">
-                      <span className="inline-flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-white/[0.05] flex items-center justify-center text-[10px] font-bold">{t.assigned_username?.charAt(0)||'U'}</span>{t.assigned_username||'Unassigned'}</span>
+                      <span className="inline-flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-white/[0.05] flex items-center justify-center text-[10px] font-bold">{t.assigned_to_username?.charAt(0)||'U'}</span>{t.assigned_to_username||'Unassigned'}</span>
                     </td>
                     <td className="px-8 py-5 text-sm text-gray-500">{new Date(t.completed_at).toLocaleDateString()}</td>
                     <td className="px-8 py-5">

@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useTheme } from '../contexts/ThemeContext';
 import { toast, Toaster } from 'react-hot-toast';
 import AdminUserManagement from './AdminUserManagement';
 import AdminTeamManagement from './AdminTeamManagement';
@@ -18,7 +17,6 @@ const AVATAR_SEEDS = {
 
 export default function Dashboard() {
   const { user, permissions, logout } = useAuth();
-  const { dark, toggle: toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState('');
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileForm, setProfileForm] = useState({ username: user?.username || '', password: '', profile_picture: user?.profile_picture || '', mood: user?.mood || '' });
@@ -33,7 +31,6 @@ export default function Dashboard() {
 
   const [taskRefreshKey, setTaskRefreshKey] = useState(0);
   const [teamRefreshKey, setTeamRefreshKey] = useState(0);
-  const [taskStats, setTaskStats] = useState({ total: 0, todo: 0, inProgress: 0, overdue: 0 });
 
   const isSuperAdmin = user?.role === 'super_admin';
   const isAdmin = user?.role === 'admin';
@@ -67,16 +64,6 @@ export default function Dashboard() {
       convs.forEach(c => { if (c.unread_count > 0) unreadMap[c.id] = parseInt(c.unread_count); });
       setUnreadCounts(prev => ({ ...prev, ...unreadMap }));
     }).catch(()=>{});
-    API.get('/tasks').then(r => {
-      const all = r.data || [];
-      const now = new Date();
-      setTaskStats({
-        total: all.length,
-        todo: all.filter(t => t.status === 'todo').length,
-        inProgress: all.filter(t => t.status === 'in_progress').length,
-        overdue: all.filter(t => t.due_date && new Date(t.due_date) < now && t.status !== 'completed').length,
-      });
-    }).catch(()=>{});
   }, [user, isSuperAdmin]);
 
   // Socket.io – only for non‑Super Admin
@@ -99,7 +86,18 @@ export default function Dashboard() {
     socket.on('newMessage', onMsg);
     socket.on('newTask', () => setTaskRefreshKey(k=>k+1));
     socket.on('taskUpdate', () => setTaskRefreshKey(k=>k+1));
-    return () => { socket.off('newMessage', onMsg); socket.off('newTask'); socket.off('taskUpdate'); disconnectSocket(); };
+    socket.on('personalTaskCreated', () => setTaskRefreshKey(k=>k+1));
+    socket.on('newTeam', () => setTeamRefreshKey(k=>k+1));
+    socket.on('removedFromTeam', () => setTeamRefreshKey(k=>k+1));
+    return () => {
+      socket.off('newMessage', onMsg);
+      socket.off('newTask');
+      socket.off('taskUpdate');
+      socket.off('personalTaskCreated');
+      socket.off('newTeam');
+      socket.off('removedFromTeam');
+      disconnectSocket();
+    };
   }, [user, isSuperAdmin]);
 
   const totalUnread = Object.values(unreadCounts).reduce((a,b)=>a+b,0);
@@ -121,9 +119,8 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <button onClick={() => setShowProfileModal(true)} className="w-10 h-10 rounded-xl glass glass-hover flex items-center justify-center text-gray-400">⚙️</button>
-            <button onClick={toggleTheme} className="w-10 h-10 rounded-xl glass glass-hover flex items-center justify-center text-gray-400">{dark ? '☀️' : '🌙'}</button>
-            <button onClick={logout} className="px-4 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-white font-bold text-sm">Sign Out</button>
+            <button onClick={() => setShowProfileModal(true)} className="w-10 h-10 rounded-xl glass glass-hover flex items-center justify-center text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" aria-label="Settings">⚙️</button>
+            <button onClick={logout} className="px-4 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-white font-bold text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50">Sign Out</button>
           </div>
         </div>
       </header>
@@ -143,7 +140,7 @@ export default function Dashboard() {
         <div className="max-w-7xl mx-auto pt-2 pb-12 px-6 animate-fade-in min-h-[50vh]">
           {activeTab==='chat' && !isSuperAdmin && <Chat conversations={conversations} setConversations={setConversations} contacts={contacts} unreadCounts={unreadCounts} setUnreadCounts={setUnreadCounts} processedIdsRef={processedIdsRef} activeConvRef={activeConvRef} />}
           {activeTab==='tasks' && !isSuperAdmin && <Tasks refreshKey={taskRefreshKey} />}
-          {activeTab==='teams' && !isSuperAdmin && <AdminTeamManagement />}
+          {activeTab==='teams' && !isSuperAdmin && <AdminTeamManagement refreshKey={teamRefreshKey} />}
           {activeTab==='report' && <Reports />}
           {activeTab==='users' && <AdminUserManagement />}
         </div>

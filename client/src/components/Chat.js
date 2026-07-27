@@ -43,7 +43,7 @@ export default function Chat({
 
     // Clear unread count for this conversation
     setUnreadCounts(prev => ({ ...prev, [activeConversation.id]: 0 }));
-  }, [activeConversation]);
+  }, [activeConversation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- Socket.io listeners ----------
   useEffect(() => {
@@ -116,7 +116,7 @@ export default function Chat({
       socket.off('messageEdited', handleMessageEdited);
       socket.off('typing', handleTyping);
     };
-  }, [user, activeConversation]);
+  }, [user, activeConversation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- Scroll to bottom on new messages ----------
   useEffect(() => {
@@ -143,7 +143,7 @@ export default function Chat({
     } catch (err) {
       toast.error('Failed to send message');
     }
-  }, [input, activeConversation, user]);
+  }, [input, activeConversation, user, dragOver]);
 
   // ---------- File upload ----------
   const handleFileUpload = useCallback(async (file) => {
@@ -244,9 +244,12 @@ export default function Chat({
   }, [handleFileUpload]);
 
   // ---------- Render ----------
-  const filteredContacts = contacts.filter(c =>
-    c.username?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // The backend already resolves the display name per-conversation
+  // (other_user for direct chats, team_name for team chats) - there's no
+  // participant_id field to look up against `contacts`.
+  const getConvLabel = (conv) => conv?.type === 'team' ? (conv.team_name || 'Team') : (conv?.other_user || 'Unknown');
+  const getConvAvatarLetter = (conv) => getConvLabel(conv)?.charAt(0)?.toUpperCase() || '?';
+  const visibleConversations = conversations.filter(c => getConvLabel(c).toLowerCase().includes(searchQuery.toLowerCase()));
 
   return (
     <div className="flex h-full max-h-[calc(100vh-120px)] glass rounded-3xl overflow-hidden border border-white/[0.05] shadow-2xl">
@@ -261,7 +264,7 @@ export default function Chat({
             {showSearch && (
               <input
                 autoFocus
-                placeholder="Search contacts..."
+                placeholder="Search conversations..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className="flex-1 glass-input h-10 text-sm"
@@ -272,10 +275,10 @@ export default function Chat({
 
         {/* Conversation list */}
         <div className="flex-1 overflow-y-auto custom-scrollbar">
-          {conversations.map(conv => {
+          {visibleConversations.map(conv => {
             const isActive = activeConversation?.id === conv.id;
             const unread = unreadCounts[conv.id] || 0;
-            const contact = contacts.find(c => c.id === conv.participant_id); // simplified; adapt to your data
+            const label = getConvLabel(conv);
             return (
               <button
                 key={conv.id}
@@ -283,11 +286,11 @@ export default function Chat({
                 className={`w-full flex items-center gap-3 px-4 py-4 text-left transition-all ${isActive ? 'bg-indigo-500/10 border-l-[3px] border-l-indigo-500' : 'glass-hover border-l-[3px] border-l-transparent'}`}
               >
                 <div className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center text-white font-bold text-sm">
-                  {contact?.username?.charAt(0)?.toUpperCase() || '?'}
+                  {getConvAvatarLetter(conv)}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex justify-between items-baseline">
-                    <span className="text-sm font-bold text-white truncate">{contact?.username || 'Unknown'}</span>
+                    <span className="text-sm font-bold text-white truncate">{label}</span>
                     <span className="text-[10px] text-gray-500">{conv.last_time ? new Date(conv.last_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
                   </div>
                   <div className="flex justify-between items-center">
@@ -321,10 +324,10 @@ export default function Chat({
                 <svg className="w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
               </button>
               <div className="w-9 h-9 rounded-full bg-indigo-500/20 flex items-center justify-center text-sm font-bold text-white">
-                {contacts.find(c => c.id === (activeConversation.participant_id))?.username?.charAt(0) || '?'}
+                {getConvAvatarLetter(activeConversation)}
               </div>
               <div className="flex-1">
-                <h3 className="text-sm font-bold text-white">{contacts.find(c => c.id === (activeConversation.participant_id))?.username || 'Unknown'}</h3>
+                <h3 className="text-sm font-bold text-white">{getConvLabel(activeConversation)}</h3>
                 {Object.values(typingUsers).length > 0 && (
                   <p className="text-xs text-emerald-400 animate-pulse">
                     {Object.values(typingUsers).join(', ')} typing...
@@ -466,7 +469,7 @@ export default function Chat({
                   onClick={() => forwardMessageTo(conv.id)}
                   className="w-full text-left px-4 py-2 glass-hover rounded-xl text-sm text-white"
                 >
-                  {contacts.find(c => c.id === conv.participant_id)?.username || 'Unknown'}
+                  {getConvLabel(conv)}
                 </button>
               ))}
             </div>

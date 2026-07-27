@@ -216,7 +216,7 @@ router.delete('/:id/members/:userId', authenticate, async (req, res) => {
   const allowed = await canManageTeams(pool, req.user);
   if (!allowed) return res.status(403).json({ error: 'Not authorized to manage teams' });
 
-  if (req.params.userId === req.user.id) {
+  if (String(req.params.userId) === String(req.user.id)) {
     return res.status(400).json({ error: 'You cannot remove yourself while managing the team.' });
   }
 

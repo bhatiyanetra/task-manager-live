@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
 import API from '../api';
 import { toast } from 'react-hot-toast';
+import ConfirmModal from './ConfirmModal';
 
 export default function AdminUserManagement() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState(null);
   const [form, setForm] = useState({ username: '', email: '', password: '', role: 'member' });
 
   const fetchUsers = () => { API.get('/users').then(res => setUsers(res.data||[])).finally(()=>setLoading(false)); };
@@ -13,13 +16,26 @@ export default function AdminUserManagement() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (creating) return;
+    setCreating(true);
     try {
       await API.post('/auth/register-user', form);
       toast.success('User added');
       setShowAdd(false);
       setForm({ username: '', email: '', password: '', role: 'member' });
       fetchUsers();
-    } catch (err) { toast.error(err.response?.data?.error || 'Failed'); }
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const confirmDeleteUser = async () => {
+    const id = pendingDelete;
+    setPendingDelete(null);
+    try { await API.delete(`/users/${id}`); toast.success('User removed'); fetchUsers(); }
+    catch (err) { toast.error(err.response?.data?.error || 'Failed to remove user'); }
   };
 
   const roleColors = {
@@ -47,7 +63,7 @@ export default function AdminUserManagement() {
             <option value="head">Head</option>
             <option value="member">Member</option>
           </select>
-          <button type="submit" className="bg-indigo-600 text-white px-6 rounded-xl font-bold text-sm">Save</button>
+          <button type="submit" disabled={creating} className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 rounded-xl font-bold text-sm disabled:opacity-50 transition-colors">{creating ? 'Saving...' : 'Save'}</button>
         </form>
       )}
       <div className="glass rounded-3xl overflow-hidden">
@@ -58,12 +74,22 @@ export default function AdminUserManagement() {
               <tr key={u.id} className="glass-hover">
                 <td className="px-6 py-4"><div className="font-bold text-sm text-white">{u.username}</div><div className="text-xs text-gray-500">{u.email}</div></td>
                 <td className="px-6 py-4"><span className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border ${roleColors[u.role]||roleColors.member}`}>{u.role.replace('_',' ')}</span></td>
-                <td className="px-6 py-4 text-right"><button onClick={() => { if (window.confirm('Delete this user?')) { API.delete(`/users/${u.id}`).then(() => fetchUsers()).catch(()=>{}); } }} className="text-rose-400 hover:text-rose-300 text-sm font-bold">Remove</button></td>
+                <td className="px-6 py-4 text-right"><button onClick={() => setPendingDelete(u.id)} className="text-rose-400 hover:text-rose-300 text-sm font-bold">Remove</button></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {pendingDelete && (
+        <ConfirmModal
+          title="Remove user"
+          message="They'll immediately lose access to this workspace. This can't be undone."
+          confirmText="Remove"
+          danger
+          onConfirm={confirmDeleteUser}
+          onCancel={() => setPendingDelete(null)}
+        />
+      )}
     </div>
   );
 }

@@ -5,7 +5,6 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
 import ErrorBoundary from './components/ErrorBoundary';
-import { ThemeProvider } from './contexts/ThemeContext';
 
 function GlobalLoader() {
   return (
@@ -36,20 +35,18 @@ function AdminRoute({ children }) {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <ErrorBoundary>
-        <AuthProvider>
-          <Router>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route path="/admin" element={<AdminRoute><Dashboard /></AdminRoute>} />
-              <Route path="/staff" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-              <Route path="/" element={<RootRedirect />} />
-              <Route path="*" element={<Navigate to="/" />} />
-            </Routes>
-          </Router>
-        </AuthProvider>
-      </ErrorBoundary>
-    </ThemeProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <Router>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/admin" element={<AdminRoute><Dashboard /></AdminRoute>} />
+            <Route path="/staff" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+            <Route path="/" element={<RootRedirect />} />
+            <Route path="*" element={<Navigate to="/" />} />
+          </Routes>
+        </Router>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
